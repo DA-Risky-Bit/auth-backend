@@ -1,5 +1,5 @@
-import pool from '../config/db.js';
-import { UserAdmin, UserProfilePublic, UserProfileDetailed } from '../models/user.js';
+import pool from "../config/db.js";
+import { UserAdmin, UserProfilePublic, UserProfileDetailed } from "../models/user.js";
 
 /**
  * Retrieves a paginated list of all users from the database.
@@ -16,23 +16,17 @@ export async function getAll(offset: number = 0, count: number = 10): Promise<Us
       username: string;
       email: string;
       role: number;
-      deleted: boolean;
+      deleted_at: Date | null;
     }>(
-      `SELECT id, username, email, role, deleted
+      `SELECT id, username, email, role, deleted_at
        FROM public.users
        ORDER BY id
        LIMIT $1 OFFSET $2;`,
-      [count, offset]
+      [count, offset],
     );
 
-    return result.rows.map(row =>
-      new UserAdmin(
-        row.id,
-        row.username,
-        row.email,
-        row.role,
-        row.deleted ?? false
-      )
+    return result.rows.map(
+      (row) => new UserAdmin(row.id, row.username, row.email, row.role, row.deleted_at ?? null),
     );
   } finally {
     client.release();
@@ -40,11 +34,11 @@ export async function getAll(offset: number = 0, count: number = 10): Promise<Us
 }
 
 /**
- * Retrieves a non-deleted user's public profile by their unique ID (omitting sensitive fields like email).
+ * Retrieves a non-deleted user's public profile by their unique ID.
  *
  * @param id - The unique identifier of the user
  * @returns A promise resolving to a `UserProfilePublic` instance
- * @throws Error if the user is not found
+ * @throws Error if the user is not found or is soft-deleted
  */
 export async function getById(id: number): Promise<UserProfilePublic> {
   const client = await pool.connect();
@@ -53,16 +47,16 @@ export async function getById(id: number): Promise<UserProfilePublic> {
       id: number;
       username: string;
       role: number;
-      deleted: boolean;
+      deleted_at: Date | null;
     }>(
-      `SELECT id, username, role, deleted
+      `SELECT id, username, role, deleted_at
        FROM public.users
-       WHERE id = $1 AND deleted != true;`,
-      [id]
+       WHERE id = $1 AND deleted_at IS NULL;`,
+      [id],
     );
 
     const row = result.rows[0];
-    if (!row) throw new Error('User not found');
+    if (!row) throw new Error("User not found");
 
     return new UserProfilePublic(row.id, row.username, row.role);
   } finally {
@@ -71,11 +65,11 @@ export async function getById(id: number): Promise<UserProfilePublic> {
 }
 
 /**
- * Retrieves a non-deleted user's detailed profile including email (for self or admin views).
+ * Retrieves a non-deleted user's detailed profile including email.
  *
  * @param id - The unique identifier of the user
  * @returns A promise resolving to a `UserProfileDetailed` instance
- * @throws Error if the user is not found
+ * @throws Error if the user is not found or is soft-deleted
  */
 export async function getDetailedById(id: number): Promise<UserProfileDetailed> {
   const client = await pool.connect();
@@ -85,29 +79,29 @@ export async function getDetailedById(id: number): Promise<UserProfileDetailed> 
       username: string;
       email: string;
       role: number;
-      deleted: boolean;
+      deleted_at: Date | null;
     }>(
-      `SELECT id, username, email, role, deleted
+      `SELECT id, username, email, role, deleted_at
        FROM public.users
-       WHERE id = $1 AND deleted != true;`,
-      [id]
+       WHERE id = $1 AND deleted_at IS NULL;`,
+      [id],
     );
 
     const row = result.rows[0];
-    if (!row) throw new Error('User not found');
+    if (!row) throw new Error("User not found");
 
-    return new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted);
+    return new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted_at);
   } finally {
     client.release();
   }
 }
 
 /**
- * Retrieves a non-deleted user by their email address (used for internal authentication lookups).
+ * Retrieves a non-deleted user by their email address.
  *
  * @param email - The email address of the user
- * @returns A promise resolving to a `UserAdmin` instance containing credentials and details
- * @throws Error if the user is not found
+ * @returns A promise resolving to a `UserProfileDetailed` instance
+ * @throws Error if the user is not found or is soft-deleted
  */
 export async function getByEmail(email: string): Promise<UserProfileDetailed> {
   const client = await pool.connect();
@@ -117,18 +111,18 @@ export async function getByEmail(email: string): Promise<UserProfileDetailed> {
       username: string;
       email: string;
       role: number;
-      deleted: boolean;
+      deleted_at: Date | null;
     }>(
-      `SELECT id, username, email, role, deleted
+      `SELECT id, username, email, role, deleted_at
        FROM public.users
-       WHERE email = $1 AND deleted != true;`,
-      [email]
+       WHERE email = $1 AND deleted_at IS NULL;`,
+      [email],
     );
 
     const row = result.rows[0];
-    if (!row) throw new Error('User not found');
+    if (!row) throw new Error("User not found");
 
-    return new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted);
+    return new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted_at);
   } finally {
     client.release();
   }
@@ -139,10 +133,14 @@ export async function getByEmail(email: string): Promise<UserProfileDetailed> {
  *
  * @param email - The user's email address
  * @param username - The user's username
- * @param plainPassword - The plaintext password to be hashed by the database
- * @returns A promise resolving to a `UserProfileDetailed` instance of the newly created user
+ * @param plainPassword - The plaintext password to be hashed
+ * @returns A promise resolving to a `UserProfileDetailed` instance
  */
-export async function createUser(email: string, username: string, plainPassword: string): Promise<UserProfileDetailed> {
+export async function createUser(
+  email: string,
+  username: string,
+  plainPassword: string,
+): Promise<UserProfileDetailed> {
   const client = await pool.connect();
   try {
     const result = await client.query<{
@@ -150,36 +148,36 @@ export async function createUser(email: string, username: string, plainPassword:
       username: string;
       email: string;
       role: number;
-      deleted: boolean;
+      deleted_at: Date | null;
     }>(
       `INSERT INTO public.users (username, email, hashpass)
         VALUES ($1, $2, crypt($3, gen_salt('bf')))
-        RETURNING id, username, email, role, deleted;`,
-      [username, email, plainPassword]
+        RETURNING id, username, email, role, deleted_at;`,
+      [username, email, plainPassword],
     );
 
     const row = result.rows[0];
 
-    return new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted);
+    return new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted_at);
   } finally {
     client.release();
   }
 }
 
 /**
- * Performs a soft delete on a user by setting their `deleted` status to true.
+ * Performs a soft delete on a user by setting `deleted_at` to the current timestamp.
  *
  * @param id - The unique identifier of the user to soft-delete
- * @returns A promise resolving to `true` if the update succeeded, or `false` otherwise
+ * @returns A promise resolving to `true` if updated, or `false` otherwise
  */
 export async function markUserAsDeleted(id: number): Promise<boolean> {
   const client = await pool.connect();
   try {
     const result = await client.query(
       `UPDATE public.users
-       SET deleted = true
-       WHERE id = $1 AND deleted IS NOT TRUE;`,
-      [id]
+       SET deleted_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND deleted_at IS NULL;`,
+      [id],
     );
 
     return (result.rowCount ?? 0) > 0;
@@ -189,21 +187,50 @@ export async function markUserAsDeleted(id: number): Promise<boolean> {
 }
 
 /**
- * Permanently deletes a user from the database.
+ * Permanently deletes users whose `deleted_at` timestamp is older than 72 hours.
  *
- * @param id - The unique identifier of the user to delete
- * @returns A promise resolving to `true` if a row was deleted, or `false` otherwise
+ * @returns A promise resolving to the number of permanently removed users
  */
-export async function deleteUser(id: number): Promise<boolean> {
+export async function purgeExpiredDeletedUsers(): Promise<number> {
   const client = await pool.connect();
   try {
+    const seventyTwoHoursAgo = new Date(Date.now() - 72 * 60 * 60 * 1000);
+
     const result = await client.query(
       `DELETE FROM public.users
-       WHERE id = $1;`,
-      [id]
+       WHERE deleted_at IS NOT NULL AND deleted_at <= $1;`,
+      [seventyTwoHoursAgo],
     );
 
-    return (result.rowCount ?? 0) > 0;
+    return result.rowCount ?? 0;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Retrieves all soft-deleted users.
+ *
+ * @returns A promise resolving to an array of `UserProfileDetailed` instances
+ */
+export async function getDeletedUsers(): Promise<UserProfileDetailed[]> {
+  const client = await pool.connect();
+  try {
+    const result = await client.query<{
+      id: number;
+      username: string;
+      email: string;
+      role: number;
+      deleted_at: Date | null;
+    }>(
+      `SELECT id, username, email, role, deleted_at
+       FROM public.users
+       WHERE deleted_at IS NOT NULL;`,
+    );
+
+    return result.rows.map(
+      (row) => new UserProfileDetailed(row.id, row.username, row.email, row.role, row.deleted_at),
+    );
   } finally {
     client.release();
   }
@@ -214,7 +241,7 @@ export async function deleteUser(id: number): Promise<boolean> {
  *
  * @param id - The unique identifier of the user
  * @param new_username - The new username string
- * @returns A promise resolving to `true` if the update succeeded, or `false` otherwise
+ * @returns A promise resolving to `true` if updated, or `false` otherwise
  */
 export async function updateUsername(id: number, new_username: string): Promise<boolean> {
   const client = await pool.connect();
@@ -222,8 +249,8 @@ export async function updateUsername(id: number, new_username: string): Promise<
     const result = await client.query(
       `UPDATE public.users
        SET username = $1
-       WHERE id = $2;`,
-      [new_username, id]
+       WHERE id = $2 AND deleted_at IS NULL;`,
+      [new_username, id],
     );
 
     return (result.rowCount ?? 0) > 0;
@@ -237,17 +264,18 @@ export async function updateUsername(id: number, new_username: string): Promise<
  *
  * @param email - The email address associated with the account
  * @param plainPassword - The candidate plaintext password
- * @returns A promise resolving to `true` if credentials match, or `false` otherwise
+ * @returns A promise resolving to `true` if credentials match and user is active
  */
 export async function verifyPassword(email: string, plainPassword: string): Promise<boolean> {
   const client = await pool.connect();
   try {
     const result = await client.query(
-      `SELECT id, username, email, role, deleted
+      `SELECT id
        FROM public.users
        WHERE email = $1
+         AND deleted_at IS NULL
          AND hashpass = crypt($2, hashpass);`,
-      [email, plainPassword]
+      [email, plainPassword],
     );
 
     return result.rows.length > 0;
