@@ -53,12 +53,22 @@ const router: Router = express.Router();
 interface ServiceConfig {
   url: string;
   prefix: string;
+  mount?: string;
+  audience?: string;
   ws?: boolean;
   middleware: RequestHandler[];
 }
 
 // Define services along with their specific auth requirements
 const services = {
+  dockerPlayer: {
+    url: 'http://docker-backend:3000',
+    mount: '/api/docker/me',
+    prefix: '/api/docker/me',
+    audience: 'docker',
+    ws: true,
+    middleware: [authenticateToken],
+  },
   docker: {
     url: 'http://docker-backend:3000',
     prefix: '/api/docker',
@@ -85,7 +95,8 @@ interface WsProxyEntry {
 const wsProxies: WsProxyEntry[] = [];
 
 for (const [name, svc] of Object.entries(services)) {
-  const mount = `/api/${name}`;
+  const mount = 'mount' in svc ? svc.mount : `/api/${name}`;
+  const audience = 'audience' in svc ? svc.audience : name;
 
   const proxy = createProxyMiddleware({
     target: svc.url,
@@ -102,7 +113,7 @@ for (const [name, svc] of Object.entries(services)) {
 
         const authReq = req as AuthenticatedRequest;
         if (authReq.user) {
-          proxyReq.setHeader('x-internal-auth', internalToken(authReq.user, name));
+          proxyReq.setHeader('x-internal-auth', internalToken(authReq.user, audience));
         }
         fixRequestBody(proxyReq, req);
       },
