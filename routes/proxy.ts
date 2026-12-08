@@ -83,7 +83,7 @@ const services = {
     url: 'http://chat-backend:3000',
     prefix: '/api/chat',
     ws: true,
-    middleware: [authenticateToken, authenticateChatToken],
+    middleware: [authenticateToken],
   },
 } satisfies Record<string, ServiceConfig>;
 
