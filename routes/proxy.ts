@@ -101,7 +101,7 @@ for (const [name, svc] of Object.entries(services)) {
   const proxy = createProxyMiddleware({
     target: svc.url,
     changeOrigin: true,
-    ws: 'ws' in svc,
+    ws: false,
     proxyTimeout: 0,
     timeout: 0,
     pathRewrite: (path: string) => svc.prefix + (path.startsWith(mount) ? path.slice(mount.length) : path),
@@ -123,7 +123,7 @@ for (const [name, svc] of Object.entries(services)) {
 
         const authReq = req as AuthenticatedRequest;
         if (authReq.user) {
-          proxyReq.setHeader('x-internal-auth', internalToken(authReq.user, name));
+          proxyReq.setHeader('x-internal-auth', internalToken(authReq.user, audience));
         }
       },
     },
