@@ -2,7 +2,7 @@ import express, { Request, RequestHandler, Router } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { IncomingMessage, ClientRequest } from 'http';
 import jwt from 'jsonwebtoken';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateChatToken, authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { INTERNAL_SECRET } from '../config/vars.js';
 
 interface UserPayload {
@@ -83,7 +83,7 @@ const services = {
     url: 'http://chat-backend:3000',
     prefix: '/api/chat',
     ws: true,
-    middleware: [authenticateToken],
+    middleware: [authenticateToken, authenticateChatToken],
   },
 } satisfies Record<string, ServiceConfig>;
 

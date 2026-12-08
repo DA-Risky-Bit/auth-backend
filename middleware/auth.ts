@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { INTERNAL_SECRET, JWT_SECRET } from '../config/vars.js';
+import { JWT_SECRET, INTERNAL_SECRET } from '../config/vars.js';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -9,43 +9,50 @@ export interface AuthenticatedRequest extends Request {
     role: number;
   },
   chat_user?: {
-    id: number,
-    email: string
-  };
+    id: number;
+    email: string;
+  }
 }
 
 
 /**
  * Middleware to verify JWT tokens and protect routes.
  */
-export const authenticateToken = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+export const authenticateToken = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const token = req.cookies?.session;
-  const chat_token = req.cookies?.chatty_session;
 
-  console.log("chat_token: ", chat_token);
-
-  if (!token || !chat_token) {
-    res.status(401).json({ message: 'Not authenticated' });
-    return;
+  if (!token) {
+    return res.status(401).json({ message: 'Not authenticated' });
   }
 
   jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }, (err, payload) => {
     if (err) {
-      res.status(401).json({ message: 'Session is invalid or expired' });
-      return;
+      return res.status(401).json({ message: 'Session is invalid or expired' });
     }
     const { id, email, role } = payload as AuthenticatedRequest['user'] & jwt.JwtPayload;
     req.user = { id, email, role };
+    next();
+  });
+};
 
-    jwt.verify(chat_token, INTERNAL_SECRET, { algorithms: ['HS256'] }, (chatErr, chatPayload) => {
-      if (chatErr) {
-        res.status(401).json({ message: 'Session is invalid or expired' });
-        return;
-      }
-      const { id: chatId, email: chatEmail } = chatPayload as AuthenticatedRequest['chat_user'] & jwt.JwtPayload;
-      req.chat_user = { id: chatId, email: chatEmail };
-      next();
-    });
+export const authenticateChatToken = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+  const chat_token = req.cookies?.chatty_session;
+
+  console.log("chat_token: ", chat_token);
+
+  if (!chat_token) {
+    res.status(401).json({ message: 'Not authenticated' });
+    return;
+  }
+
+  jwt.verify(chat_token, INTERNAL_SECRET, { algorithms: ['HS256'] }, (chatErr, chatPayload) => {
+    if (chatErr) {
+      res.status(401).json({ message: 'Session is invalid or expired' });
+      return;
+    }
+    const { id: chatId, email: chatEmail } = chatPayload as AuthenticatedRequest['chat_user'] & jwt.JwtPayload;
+    req.chat_user = { id: chatId, email: chatEmail };
+    next();
   });
 };
 
